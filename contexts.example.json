@@ -1,0 +1,17 @@
+{
+  "browser": "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
+  "firefoxProtocol": "ext+claudectx",
+  "contexts": [
+    {
+      "alias": "Personal",
+      "profileDir": ""
+    },
+    {
+      "alias": "Work",
+      "profileDir": "C:\\ClaudeContexts\\Work\\profile",
+      "firefoxContainer": "Work",
+      "firefoxColor": "blue",
+      "firefoxIcon": "briefcase"
+    }
+  ]
+}

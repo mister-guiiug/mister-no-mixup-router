@@ -1,0 +1,8 @@
+# Compilé par build.ps1, publié en pièce jointe des versions
+*.exe
+dist/
+# Propres à chaque poste : configuration, clé de signature, journal, manifeste natif
+contexts.json
+state/
+native-host/
+claude.ico

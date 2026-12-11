@@ -1,0 +1,37 @@
+# Une étiquette v<version> poussée publie une version GitHub avec le paquet
+# (exe compilé ici, scripts, exemple de configuration) et son SHA256.
+name: Version
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    name: Publier la version
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Tests
+        run: .\tests\Test-Router.ps1
+
+      - name: Paquet
+        run: .\scripts\Build-Paquet.ps1 -Version ($env:GITHUB_REF_NAME.TrimStart('v'))
+
+      - name: Version GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          gh release create $env:ETIQUETTE (Get-ChildItem dist\*).FullName --repo $env:GITHUB_REPOSITORY --title $env:ETIQUETTE --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "gh release create a echoue" }
