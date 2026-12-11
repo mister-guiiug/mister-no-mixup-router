@@ -1,5 +1,10 @@
-# Une étiquette v<version> poussée publie une version GitHub avec le paquet
-# (exe compilé ici, scripts, exemple de configuration) et son SHA256.
+# Une étiquette v<version> poussée publie une version GitHub :
+#  1. compilation NativeAOT et tests, sur un runneur hébergé par GitHub ;
+#  2. signature Authenticode par SignPath Foundation, si le projet y est accepté
+#     (variables SIGNPATH_* et secret SIGNPATH_API_TOKEN, voir docs/MAINTAINING.md) ;
+#     sans elles, l'exe part non signé ;
+#  3. attestation de provenance GitHub de l'exe et du zip ;
+#  4. version GitHub : exe seul, zip, SHA256SUMS.
 name: Version
 
 on:
@@ -8,30 +13,83 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   publier:
     name: Publier la version
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     defaults:
       run:
         shell: powershell
+    env:
+      SIGNPATH: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Compilation NativeAOT
+        run: .\build.ps1 -Aot -Out dist\bin -Version $env:GITHUB_REF_NAME.TrimStart('v')
+
       - name: Tests
-        run: .\tests\Test-Router.ps1
+        run: .\tests\Test-Router.ps1 -Exe dist\bin\ContextLinkRouter.exe
+
+      - name: Exe à signer
+        id: non-signe
+        if: env.SIGNPATH == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: exe-non-signe
+          path: dist/bin/ContextLinkRouter.exe
+          retention-days: 1
+
+      - name: Signature SignPath
+        if: env.SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.non-signe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/signe
+
+      - name: Exe signé
+        if: env.SIGNPATH == 'true'
+        run: |
+          $signature = Get-AuthenticodeSignature dist\signe\ContextLinkRouter.exe
+          "$($signature.Status) : $($signature.SignerCertificate.Subject)"
+          if ($signature.Status -ne 'Valid') { throw "Signature invalide" }
+          Copy-Item dist\signe\ContextLinkRouter.exe dist\bin\ContextLinkRouter.exe -Force
 
       - name: Paquet
-        run: .\scripts\Build-Paquet.ps1 -Version ($env:GITHUB_REF_NAME.TrimStart('v'))
+        run: |
+          .\scripts\Build-Paquet.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v') -Exe dist\bin\ContextLinkRouter.exe
+          Copy-Item dist\bin\ContextLinkRouter.exe dist\
+          Get-ChildItem dist\bin\ContextLinkRouter.exe, dist\*.zip | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content dist\SHA256SUMS -Encoding ascii
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/ContextLinkRouter.exe
+            dist/*.zip
 
       - name: Version GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           ETIQUETTE: ${{ github.ref_name }}
         run: |
-          gh release create $env:ETIQUETTE (Get-ChildItem dist\*).FullName --repo $env:GITHUB_REPOSITORY --title $env:ETIQUETTE --generate-notes
+          $fichiers = @('dist\ContextLinkRouter.exe') + (Get-ChildItem dist\*.zip).FullName + 'dist\SHA256SUMS'
+          gh release create $env:ETIQUETTE $fichiers --repo $env:GITHUB_REPOSITORY --title $env:ETIQUETTE --generate-notes
           if ($LASTEXITCODE -ne 0) { throw "gh release create a echoue" }

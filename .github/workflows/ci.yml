@@ -1,6 +1,6 @@
-# Compile ContextLinkRouter.exe avec le csc de Windows et passe les tests de
-# l'hôte natif (tests/Test-Router.ps1), sous Windows PowerShell 5.1 comme sur
-# les postes. Le paquet est gardé en artefact du passage.
+# Compile ContextLinkRouter.exe en NativeAOT (un seul exe, sans runtime .NET) et
+# passe les tests en boîte noire (tests/Test-Router.ps1) sur cet exe-là, sous
+# Windows PowerShell 5.1 comme sur les postes. Le paquet est gardé en artefact.
 name: CI
 
 on:
@@ -15,7 +15,7 @@ jobs:
   tests:
     name: Compilation et tests
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: powershell
@@ -24,20 +24,29 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
       # Windows PowerShell 5.1 lit un script UTF-8 sans BOM comme de l'ANSI :
-      # les scripts et le source restent en ASCII.
-      - name: Scripts et source en ASCII
+      # les scripts restent en ASCII.
+      - name: Scripts PowerShell en ASCII
         run: |
-          $fautes = Get-ChildItem -Recurse -Include *.ps1, *.cs | Where-Object {
+          $fautes = Get-ChildItem -Recurse -Include *.ps1 | Where-Object {
             [IO.File]::ReadAllBytes($_.FullName) | Where-Object { $_ -gt 127 } | Select-Object -First 1
           }
           if ($fautes) { $fautes.FullName; throw "Caracteres non ASCII" }
 
+      - name: Compilation NativeAOT
+        run: |
+          .\build.ps1 -Aot -Out dist\bin -Version "0.0.0-ci.$env:GITHUB_RUN_NUMBER"
+          Get-Item dist\bin\ContextLinkRouter.exe | ForEach-Object { "{0:N0} octets" -f $_.Length }
+
       - name: Tests
-        run: .\tests\Test-Router.ps1
+        run: .\tests\Test-Router.ps1 -Exe dist\bin\ContextLinkRouter.exe
 
       - name: Paquet
-        run: .\scripts\Build-Paquet.ps1 -Version ("0.0.0-" + $env:GITHUB_SHA.Substring(0, 7))
+        run: .\scripts\Build-Paquet.ps1 -Version "0.0.0-ci.$env:GITHUB_RUN_NUMBER" -Exe dist\bin\ContextLinkRouter.exe
 
       - uses: actions/upload-artifact@v6
         with:

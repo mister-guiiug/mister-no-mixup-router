@@ -6,3 +6,7 @@ contexts.json
 state/
 native-host/
 claude.ico
+
+# Compilation .NET
+bin/
+obj/

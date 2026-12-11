@@ -1,23 +1,35 @@
 <#
 .SYNOPSIS
-  Construit dist\mister-no-mixup-router-<version>.zip : ContextLinkRouter.exe compile,
-  scripts d'enregistrement, exemple de configuration, README et licence ; plus SHA256SUMS.
+  Construit dist\mister-no-mixup-router-<version>.zip : ContextLinkRouter.exe, exemple
+  de configuration, README et licence ; plus SHA256SUMS.
+
+.PARAMETER Exe
+  L'exe a empaqueter (deja compile, eventuellement signe). Sans lui, build.ps1 -Aot.
 
 .EXAMPLE
-  .\scripts\Build-Paquet.ps1 -Version 1.0.0
+  .\scripts\Build-Paquet.ps1 -Version 1.0.0 -Exe .\dist\bin\ContextLinkRouter.exe
 #>
-param([Parameter(Mandatory = $true)][string]$Version)
+param(
+    [Parameter(Mandatory = $true)][string]$Version,
+    [string]$Exe
+)
 $ErrorActionPreference = 'Stop'
 $racine = Split-Path $PSScriptRoot -Parent
 $dist = Join-Path $racine 'dist'
 $nom = "mister-no-mixup-router-$Version"
 $etage = Join-Path $dist $nom
 
-Remove-Item $dist -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+Get-ChildItem $dist -File | Remove-Item -Force
+Remove-Item $etage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $etage | Out-Null
-& (Join-Path $racine 'build.ps1') -Out (Join-Path $etage 'ContextLinkRouter.exe') | Out-Null
-foreach ($f in 'Register-ContextLinkRouter.ps1', 'Unregister-ContextLinkRouter.ps1', 'Register-NativeHost.ps1',
-               'contexts.example.json', 'README.md', 'README.fr.md', 'LICENSE') {
+
+if (-not $Exe) {
+    $Exe = Join-Path $dist 'bin\ContextLinkRouter.exe'
+    & (Join-Path $racine 'build.ps1') -Aot -Out (Split-Path $Exe -Parent) -Version $Version | Out-Null
+}
+Copy-Item $Exe (Join-Path $etage 'ContextLinkRouter.exe')
+foreach ($f in 'contexts.example.json', 'README.md', 'README.fr.md', 'LICENSE') {
     Copy-Item (Join-Path $racine $f) $etage
 }
 
@@ -26,8 +38,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($etage, $zip)
 Remove-Item $etage -Recurse -Force
 
-$lignes = Get-ChildItem $dist -File | ForEach-Object {
-    "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-}
-[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS'), (($lignes -join "`n") + "`n"))
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS'), "$hash  $nom.zip`n")
 Write-Host "Paquet : $zip"

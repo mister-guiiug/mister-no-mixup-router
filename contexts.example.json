@@ -9,6 +9,8 @@
     {
       "alias": "Work",
       "profileDir": "C:\\ClaudeContexts\\Work\\profile",
+      "workDir": "C:\\ClaudeContexts\\Work\\work",
+      "claudeConfigDir": "C:\\ClaudeContexts\\Work\\claude-config",
       "firefoxContainer": "Work",
       "firefoxColor": "blue",
       "firefoxIcon": "briefcase"

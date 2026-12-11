@@ -1,25 +1,39 @@
 <#
 .SYNOPSIS
-  Compile ContextLinkRouter.exe avec le csc du .NET Framework 4.x livre avec Windows :
-  ni SDK, ni Visual Studio, ni droits admin.
+  Compile ContextLinkRouter.exe avec le SDK .NET (global.json).
+
+.DESCRIPTION
+  -Aot : un seul exe natif (NativeAOT), sans runtime .NET a installer ; demande les
+         outils C++ de Visual Studio (presents sur les runneurs GitHub Windows).
+  Sans -Aot : un exe classique et sa dll, pour tester en local ; il lui faut le
+         runtime .NET 10.
+  Le SDK est cherche dans le PATH, puis dans %USERPROFILE%\.dotnet.
 
 .EXAMPLE
-  .\build.ps1
-  .\build.ps1 -Out C:\ClaudeContexts\ContextLinkRouter.exe
+  .\build.ps1 -Out .\bin\dev
+  .\build.ps1 -Aot -Out .\dist\bin -Version 1.2.0
 #>
-param([string]$Out = (Join-Path $PSScriptRoot 'ContextLinkRouter.exe'))
+param(
+    [string]$Out = (Join-Path $PSScriptRoot 'bin\dev'),
+    [switch]$Aot,
+    [string]$Version = '',
+    [string]$Runtime = 'win-x64'
+)
 $ErrorActionPreference = 'Stop'
+$env:DOTNET_NOLOGO = '1'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
-if (-not (Test-Path $csc)) { throw ".NET Framework 4.x introuvable (csc.exe)" }
+$dotnet = (Get-Command dotnet -ErrorAction SilentlyContinue).Source
+if (-not $dotnet -or -not (& $dotnet --list-sdks)) { $dotnet = Join-Path $env:USERPROFILE '.dotnet\dotnet.exe' }
+if (-not (Test-Path $dotnet)) { throw "SDK .NET introuvable (dotnet)" }
 
-$cscArgs = @('/nologo', '/target:winexe', '/optimize+',
-             '/r:System.Web.Extensions.dll', '/r:System.Management.dll', "/out:$Out")
-$icon = Join-Path $PSScriptRoot 'assets\router.ico'
-if (Test-Path $icon) { $cscArgs += "/win32icon:$icon" }
-$cscArgs += (Join-Path $PSScriptRoot 'src\ContextLinkRouter.cs')
+$publishArgs = @('publish', (Join-Path $PSScriptRoot 'src\ContextLinkRouter.csproj'),
+                 '-c', 'Release', '-r', $Runtime, '-o', $Out, '--nologo', '-v', 'quiet',
+                 "-p:PublishAot=$(if ($Aot) { 'true' } else { 'false' })", '-p:SelfContained=false')
+if ($Aot) { $publishArgs[-1] = '-p:SelfContained=true' }
+if ($Version) { $publishArgs += "-p:Version=$Version" }
 
-& $csc @cscArgs
-if ($LASTEXITCODE -ne 0) { throw "Echec de la compilation (csc $LASTEXITCODE)" }
-Write-Host "Compile : $Out"
+& $dotnet @publishArgs
+if ($LASTEXITCODE -ne 0) { throw "Echec de la compilation (dotnet $LASTEXITCODE)" }
+Write-Host "Compile$(if ($Aot) { ' (NativeAOT)' }) : $(Join-Path $Out 'ContextLinkRouter.exe')"
